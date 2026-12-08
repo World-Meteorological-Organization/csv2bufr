@@ -527,6 +527,31 @@ def test_transform_wsi_missing_column_fails_rows(data_dict, mapping_dict,
     assert f"[template {template_info['id']}] row 2: key" in caplog.text
 
 
+@pytest.mark.parametrize("key", ["quotechar", "QUOTECHAR"])
+def test_transform_quotechar(data_dict, mapping_dict, key):
+    expected = list(transform(to_csv([data_dict]), mapping_dict))
+    output = StringIO()
+    writer = csv.DictWriter(output, quoting=csv.QUOTE_NONNUMERIC,
+                            quotechar="'", fieldnames=data_dict.keys())
+    writer.writeheader()
+    writer.writerow(data_dict)
+    mapping_dict[key] = "'"
+    result = list(transform(output.getvalue(), mapping_dict))
+    assert result[0]["_meta"]["result"]["code"] == csv2bufr.PASSED
+    assert result[0]["bufr4"] == expected[0]["bufr4"]
+
+
+@pytest.mark.parametrize("data, found", [("", 0), ('"a","b"\n', 1)])
+def test_transform_too_few_header_rows(mapping_dict, template_info, data,
+                                       found):
+    mapping_dict["number_header_rows"] = 4
+    with pytest.raises(ValueError, match=(
+            rf"\[template {template_info['id']}\] template expects 4 header "
+            rf"rows \(number_header_rows\) but the data file has only "
+            rf"{found} row\(s\) in total$")):
+        list(transform(data, mapping_dict))
+
+
 @pytest.mark.parametrize("wsi", ["0-1-2", "0-1-2-A-B", ""])
 def test_transform_invalid_wsi_fails_row(data_dict, mapping_dict, wsi):
     mapping_dict["wigos_station_identifier"] = "data:wsi"

@@ -6,8 +6,7 @@ Dependencies
 ************
 
 The csv2bufr module relies on the `ecCodes <https://confluence.ecmwf.int/display/ECC>`_ software library to perform
-the BUFR encoding. This needs to be installed prior to installing any of the Python packages, instructions can
-be found on the ecCodes documentation pages: `https://confluence.ecmwf.int/display/ECC <https://confluence.ecmwf.int/display/ECC>`_.
+the BUFR encoding. It is installed with the ``eccodeslib`` Python package.
 
 The following Python packages are required by the csv2bufr module:
 
@@ -34,8 +33,7 @@ The simplest way to install csv2bufr is from `PyPI <https://pypi.org/project/csv
 
    pip install csv2bufr
 
-This will automatically install all required Python dependencies. The ecCodes software library
-must be installed separately beforehand (see Dependencies above).
+This will automatically install all required dependencies, including the ecCodes library.
 
 Docker
 ------

@@ -1068,7 +1068,7 @@ def _transform(data: str, mappings: dict) -> Iterator[dict]:
 
     if 'QUOTECHAR' in mappings:
         _quotechar = mappings['QUOTECHAR']
-    if 'quotechar' in mappings:
+    elif 'quotechar' in mappings:
         _quotechar = mappings['quotechar']
     else:
         _quotechar = QUOTECHAR
@@ -1090,14 +1090,15 @@ def _transform(data: str, mappings: dict) -> Iterator[dict]:
         raise RuntimeError(msg)
 
     # read in header rows
-    if skip > 0:
-        rows_read = 0
-        while rows_read < skip:
+    for rows_read in range(skip):
+        try:
             row = next(reader)
-            if rows_read == col_names_row:
-                col_names = row
-
-            rows_read += 1
+        except StopIteration:
+            msg = f"template expects {skip} header rows (number_header_rows) but the data file has only {rows_read} row(s) in total"  # noqa
+            LOGGER.error(msg)
+            raise ValueError(msg) from None
+        if rows_read == col_names_row:
+            col_names = row
 
     # initialise new BUFRMessage (and reuse later)
     try:
