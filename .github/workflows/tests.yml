@@ -6,23 +6,17 @@ jobs:
   main:
     runs-on: ubuntu-26.04
     container:
-      image: wmoim/dim_eccodes_baseimage:noble_eccodes-2.47
+      image: python:3.12-slim
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Install requirements 📦
       run: |
-        apt-get update
-        apt-get install -y wget
         pip3 install --upgrade pip
         pip3 install -r requirements.txt
         pip3 install -r requirements-dev.txt
         pip3 install .
-        mkdir -p /opt/csv2bufr
-        cd /opt/csv2bufr
-        wget https://github.com/wmo-im/csv2bufr-templates/archive/refs/tags/v0.5.tar.gz
-        tar -zxf v0.5.tar.gz --strip-components=1 csv2bufr-templates-0.5/templates
     - name: run tests ⚙️
       run: |
         pytest
