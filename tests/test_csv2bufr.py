@@ -1222,14 +1222,17 @@ def test_load_template_logs_template(template_dirs, caplog):
     tmpl = c2bt.load_template("pytest")
     assert f"Using template {c2bt.describe_template(tmpl)} from {path}" in caplog.text  # noqa
 
+
 # helper to get header by key
 def header_values(tmpl, key):
     return [h["value"] for h in tmpl["header"] if h["eccodes_key"] == key]
+
 
 # helper to strip centre for testing
 def strip_originating_centre(header):
     return [h for h in header if h["eccodes_key"] not in
             ("bufrHeaderCentre", "bufrHeaderSubCentre")]
+
 
 # patch c2bt.ORIGINATING_CENTRE to known value for testing
 @pytest.fixture
