@@ -23,8 +23,8 @@ import asyncio
 import contextvars
 import copy
 import csv
+import importlib
 import json
-import os
 
 from datetime import datetime
 from io import StringIO
@@ -1068,32 +1068,6 @@ def test_transform_pack_subsets_row_error_fail_per_station(packed_mapping,
     assert b["_meta"]["result"]["code"] == csv2bufr.PASSED
 
 
-def test_templates():
-    tmpl = c2bt.load_template('21327aac-46a6-437d-ae81-7a16a637dd2c')
-    assert tmpl is not None
-    # check header centre and sub centre set to env
-    ocset = False
-    ocenv = os.environ.get('BUFR_ORIGINATING_CENTRE', 65535)
-    oscset = False
-    oscenv = os.environ.get('BUFR_ORIGINATING_SUBCENTRE', 65535)
-    LOGGER.warning((tmpl['header']))
-    for hidx in range(len(tmpl['header'])):
-        LOGGER.warning(tmpl['header'][hidx]['eccodes_key'])
-        if tmpl['header'][hidx]['eccodes_key'] == 'bufrHeaderCentre':
-            assert tmpl['header'][hidx]['value'] == f"const:{ocenv}"
-            ocset = True
-        if tmpl['header'][hidx]['eccodes_key'] == 'bufrHeaderSubCentre':
-            assert tmpl['header'][hidx]['value'] == f"const:{oscenv}"
-            oscset = True
-    assert ocset
-    assert oscset
-
-
-def test_load_template_by_name():
-    tmpl = c2bt.load_template('aws-template')
-    assert tmpl is not None
-
-
 @pytest.fixture
 def template_dirs(tmp_path, mapping_dict_v4):
     """
@@ -1107,9 +1081,12 @@ def template_dirs(tmp_path, mapping_dict_v4):
         dir_.mkdir()
 
     def write(dir_index, name, id_, version="2",
-              conforms_to="csv2bufr-template-v4.json", **metadata):
+              conforms_to="csv2bufr-template-v4.json", header=None,
+              **metadata):
         tmpl = copy.deepcopy(mapping_dict_v4)
         tmpl["conformsTo"] = [conforms_to]
+        if header is not None:
+            tmpl["header"] = header
         tmpl["metadata"]["id"] = id_
         tmpl["metadata"]["version"] = version
         if conforms_to != "csv2bufr-template-v4.json":
@@ -1232,8 +1209,96 @@ def test_superseded_by_not_listed_twice(template_dirs):
     assert c2bt.superseded_by(c2bt.load_template(ID_A)) == [ID_B]
 
 
-def test_load_template_logs_template(caplog):
+def test_load_template_by_name(template_dirs):
+    template_dirs.write(0, "pytest", ID_A)
+    c2bt.index_templates()
+    assert c2bt.load_template("pytest")["metadata"]["id"] == ID_A
+
+
+def test_load_template_logs_template(template_dirs, caplog):
     caplog.set_level(logging.INFO)
-    tmpl = c2bt.load_template('aws-template')
-    path = c2bt.TEMPLATES[tmpl["metadata"]["id"]]["path"]
+    path = template_dirs.write(0, "pytest", ID_A)
+    c2bt.index_templates()
+    tmpl = c2bt.load_template("pytest")
     assert f"Using template {c2bt.describe_template(tmpl)} from {path}" in caplog.text  # noqa
+
+# helper to get header by key
+def header_values(tmpl, key):
+    return [h["value"] for h in tmpl["header"] if h["eccodes_key"] == key]
+
+# helper to strip centre for testing
+def strip_originating_centre(header):
+    return [h for h in header if h["eccodes_key"] not in
+            ("bufrHeaderCentre", "bufrHeaderSubCentre")]
+
+# patch c2bt.ORIGINATING_CENTRE to known value for testing
+@pytest.fixture
+def originating_centre():
+    """Originating centre and sub-centre as if set by the environment."""
+    with mock.patch.object(c2bt, "ORIGINATING_CENTRE", "98"), \
+            mock.patch.object(c2bt, "ORIGINATING_SUBCENTRE", "7"):
+        yield
+
+
+def test_load_template_adds_originating_centre(template_dirs,
+                                               mapping_dict_v4,
+                                               originating_centre):
+    # create and use template without centre ids
+    header = strip_originating_centre(mapping_dict_v4["header"])
+    template_dirs.write(0, "pytest", ID_A, header=header)
+    c2bt.index_templates()
+    tmpl = c2bt.load_template(ID_A)
+    # cehck to make sure template values are set
+    assert header_values(tmpl, "bufrHeaderCentre") == ["const:98"]
+    assert header_values(tmpl, "bufrHeaderSubCentre") == ["const:7"]
+
+
+def test_load_template_keeps_originating_centre(template_dirs,
+                                                originating_centre):
+    # use template with centre ids (both set to zero)
+    template_dirs.write(0, "pytest", ID_A)
+    c2bt.index_templates()
+    tmpl = c2bt.load_template(ID_A)
+    assert header_values(tmpl, "bufrHeaderCentre") == ["const:0"]
+    assert header_values(tmpl, "bufrHeaderSubCentre") == ["const:0"]
+
+
+@pytest.fixture
+def reload_templates(monkeypatch):
+    """
+    A function that sets the environment and reloads csv2bufr.templates, so
+    its module level code reads the environment again. Afterwards the
+    environment is restored and the module reloaded again.
+    """
+    def reload(env):
+        for key, value in env.items():
+            if value is None:
+                monkeypatch.delenv(key, raising=False)
+            else:
+                monkeypatch.setenv(key, value)
+        importlib.reload(c2bt)
+
+    yield reload
+    monkeypatch.undo()
+    importlib.reload(c2bt)
+
+
+# two tests: 1) keys are set in env variables, 2) keys are not set
+# see reload above.
+@pytest.mark.parametrize("centre, subcentre, expected_centre, expected_subcentre", [  # noqa
+    ("98", "7", "const:98", "const:7"),
+    # not set, BUFR missing value
+    (None, None, "const:65535", "const:65535"),
+])
+def test_load_template_originating_centre_from_env(
+        reload_templates, tmp_path, mapping_dict_v4, centre, subcentre,
+        expected_centre, expected_subcentre):
+    reload_templates({"BUFR_ORIGINATING_CENTRE": centre,
+                      "BUFR_ORIGINATING_SUBCENTRE": subcentre})
+    tmpl = copy.deepcopy(mapping_dict_v4)
+    tmpl["header"] = strip_originating_centre(tmpl["header"])
+    path = tmp_path / "pytest.json"
+    path.write_text(json.dumps(tmpl))
+    tmpl = c2bt.load_template(str(path), isFile=True)
+    assert header_values(tmpl, "bufrHeaderCentre") == [expected_centre]
+    assert header_values(tmpl, "bufrHeaderSubCentre") == [expected_subcentre]
